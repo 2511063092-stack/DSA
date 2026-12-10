@@ -1,7 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 
 // 1. KHAI BÁO CẤU TRÚC DỮ LIỆU 
 
@@ -332,7 +331,7 @@ void printBorrowHistory(Borrow *borrow_head){
     printf("----------------------------------------------------------------------\n");
     // dùng con trỏ p duyệt qua từng phiếu mượn trong danh sách borrow_head
     for(Borrow *p = borrow_head; p != NULL; p = p->next){
-        char *trang_thai; // trang_thai: con trỏ chuỗi lưu chữ hiển thị tình trạng phiếu mượn
+        const char *trang_thai; // trang_thai: con trỏ chuỗi hằng lưu chữ hiển thị tình trạng phiếu mượn
         if(p->data.status == 1) trang_thai = "Dang muon"; // nếu status bằng 1 là đang mượn
         else trang_thai = "Da tra"; // ngược lại status bằng 0 là đã trả sách
         printf("%-12s | %-10s | %-12s | %-12s | %-12s\n",
@@ -383,7 +382,8 @@ void loadData(Book **book_head, Reader **reader_head, Borrow **borrow_head){
     if(fb != NULL){
         Book_info b;
         // %[^|] nghĩa là đọc chuỗi có dấu cách cho đến khi gặp dấu gạch đứng '|'
-        while(fscanf(fb, " %[^|]|%[^|]|%[^|]|%[^|]|%d|%d\n",
+        // %19[^|]: giới hạn đọc tối đa 19 ký tự (chừa 1 ô cho '\0') để chống tràn bộ đệm
+        while(fscanf(fb, " %19[^|]|%99[^|]|%49[^|]|%49[^|]|%d|%d\n",
                      b.id_book, b.name_book, b.author, b.publisher,
                      &b.year_publish, &b.quantity) == 6){ // đọc đủ 6 thông tin trên 1 dòng
             addBook(book_head, b); // gọi hàm thêm sách vào danh sách
@@ -395,7 +395,7 @@ void loadData(Book **book_head, Reader **reader_head, Borrow **borrow_head){
     FILE *fr = fopen("readers.txt", "r");
     if(fr != NULL){
         Reader_info r;
-        while(fscanf(fr, " %[^|]|%[^|]|%[^|]|%s\n",
+        while(fscanf(fr, " %19[^|]|%49[^|]|%19[^|]|%14s\n",
                      r.id_reader, r.name_reader, r.class_name, r.phone) == 4){ // đọc đủ 4 thông tin
             addReader(reader_head, r); // gọi hàm thêm độc giả vào danh sách
         }
@@ -408,10 +408,11 @@ void loadData(Book **book_head, Reader **reader_head, Borrow **borrow_head){
         BorrowData m;
         char r_date[15];
         int status;
-        while(fscanf(fm, " %[^|]|%[^|]|%[^|]|%[^|]|%d\n",
+        while(fscanf(fm, " %19[^|]|%19[^|]|%14[^|]|%14[^|]|%d\n",
                      m.id_reader, m.id_book, m.borrow_date, r_date, &status) == 5){ // đọc đủ 5 thông tin
-            BorrowBook(*book_head, *reader_head, borrow_head, m); // lập phiếu mượn
-            if(status == 0){ // nếu trạng thái trong file là 0 (đã trả) thì gọi tiếp hàm trả sách
+            // chỉ gọi hàm trả sách khi lập phiếu mượn THÀNH CÔNG và trạng thái trong file là 0 (đã trả)
+            // (tránh trường hợp mượn thất bại nhưng lại đánh dấu nhầm phiếu đang mượn khác thành đã trả)
+            if(BorrowBook(*book_head, *reader_head, borrow_head, m) == 1 && status == 0){
                 ReturnBook(*book_head, *reader_head, *borrow_head, m.id_reader, m.id_book, r_date);
             }
         }
@@ -421,12 +422,20 @@ void loadData(Book **book_head, Reader **reader_head, Borrow **borrow_head){
 
 // 3. CÁC HÀM NHẬP XUẤT VÀ MENU CON 
 
+// 3.0. Hàm xóa sạch phần còn lại của dòng nhập trong bộ đệm bàn phím
+// lưu ký tự vừa đọc | dừng khi gặp '\n' (hết dòng) HOẶC EOF (hết dữ liệu vào) để không bị lặp vô hạn
+void clearLine(void){
+    int c;
+    while((c = getchar()) != '\n' && c != EOF);
+}
+
 // 3.1. Hàm nhập chuỗi an toàn
 // msg(message): câu thông báo in ra màn hình | str: mảng lưu chuỗi nhập vào | size: độ dài tối đa của mảng str
-void inputStr(char msg[], char str[], int size){
+void inputStr(const char msg[], char str[], int size){
     printf("%s", msg);
-    fgets(str, size, stdin); // Đọc chuỗi từ bàn phím tối đa (size - 1) ký tự
-    int len = strlen(str);   // Đo độ dài chuỗi vừa đọc được
+    // Đọc chuỗi từ bàn phím tối đa (size - 1) ký tự; nếu gặp EOF (fgets trả về NULL) thì trả về chuỗi rỗng
+    if(fgets(str, size, stdin) == NULL){ str[0] = '\0'; return; }
+    int len = strlen(str); // Đo độ dài chuỗi vừa đọc được
     // KIỂM TRA: Ký tự cuối cùng trong mảng str có phải là phím Enter ('\n') không?
     if(len > 0 && str[len - 1] == '\n'){
         // Rơi vào TRƯỜNG HỢP 1 (Nhập ngắn vừa đủ):
@@ -436,8 +445,8 @@ void inputStr(char msg[], char str[], int size){
     else {
         // Rơi vào TRƯỜNG HỢP 2 (Nhập quá dài, phím '\n' vẫn còn kẹt ngoài bộ đệm):
         // Giữ nguyên mảng str (không xóa nhầm ký tự cuối), 
-        // và dùng vòng lặp đọc bỏ hết các ký tự thừa trong bộ đệm cho đến khi gặp '\n'
-        while(getchar() != '\n'); 
+        // và gọi clearLine() đọc bỏ hết các ký tự thừa trong bộ đệm cho đến khi gặp '\n' hoặc EOF
+        clearLine();
     }
 }
 
@@ -474,29 +483,37 @@ void printReaders(Reader *head){
 void menuBook(Book **Book_head, Borrow *borrow_head){
     int sub; // sub(sub-menu): biến lưu lựa chọn trong menu con (1, 2, 3 hoặc 4)
     printf("  [1] Them sach  [2] Xoa sach  [3] Sua sach  [4] In DS sach: ");
-    if(scanf("%d", &sub) != 1){ while(getchar() != '\n'); return; } // nếu nhập chữ (scanf != 1) thì xóa bộ đệm và thoát menu con
-    getchar(); // xóa phím Enter thừa trong bộ đệm
+    if(scanf("%d", &sub) != 1){ // nếu nhập chữ hoặc gặp EOF (scanf != 1) thì xóa bộ đệm, báo lỗi và thoát menu con
+        clearLine();
+        printf("-> [Loi] Lua chon menu con khong hop le (chi tu 1 den 4)!\n");
+        return;
+    }
+    clearLine(); // xóa phần còn lại của dòng (kể cả phím Enter) trong bộ đệm
 
     if(sub == 1){
         Book_info b; // b (book): biến cấu trúc tạm để lưu thông tin sách người dùng nhập
         inputStr("  Nhap ma sach: ", b.id_book, sizeof(b.id_book));
+        if(b.id_book[0] == '\0'){ printf("-> [Loi] Ma sach khong duoc de trong!\n"); return; } // chặn mã rỗng
         inputStr("  Nhap ten sach: ", b.name_book, sizeof(b.name_book));
         inputStr("  Nhap tac gia: ", b.author, sizeof(b.author));
         inputStr("  Nhap NXB: ", b.publisher, sizeof(b.publisher));
         while(1){
         printf("  Nhap nam XB (>0) va so luong (>=0): ");
-        if(scanf("%d %d", &b.year_publish, &b.quantity) != 2){
-            while(getchar() != '\n'); // Xóa chữ bị nhập sai trong bộ đệm
+        int rs = scanf("%d %d", &b.year_publish, &b.quantity); // rs: số giá trị scanf đọc được
+        if(rs == EOF) return; // hết dữ liệu vào (EOF) -> hủy thao tác, tránh lặp vô hạn
+        clearLine(); // xóa toàn bộ phần thừa còn lại trên dòng (kể cả phím Enter)
+        if(rs != 2){
             printf("  -> [Loi] Vui long nhap so nguyen!\n");
             continue; // Quay lại đầu vòng lặp để nhập lại
         }
-        getchar(); // Xóa phím Enter thừa
         if(b.year_publish > 0 && b.quantity >= 0){
             break; // Nhập đúng hợp lệ -> Thoát khỏi vòng lặp while(1)
         }
         printf("  -> [Loi] Nam XB phai > 0 va So luong phai >= 0! Vui long nhap lai.\n");
         }
-        if(addBook(Book_head, b) == 1) printf("-> Them sach thanh cong!\n");
+        int res = addBook(Book_head, b); // res: mã kết quả thêm sách (1, 0 hoặc -1)
+        if(res == 1) printf("-> Them sach thanh cong!\n");
+        else if(res == -1) printf("-> [Loi] Khong du bo nho de cap phat!\n");
         else printf("-> [Loi] Ma sach da ton tai!\n");
     }
     else if(sub == 2){
@@ -510,17 +527,20 @@ void menuBook(Book **Book_head, Borrow *borrow_head){
     else if(sub == 3){
         Book_info b;
         inputStr("  Nhap ma sach can sua: ", b.id_book, sizeof(b.id_book));
+        // kiểm tra mã sách có tồn tại ngay sau khi nhập, không tồn tại thì thoát luôn
+        if(findBook(*Book_head, b.id_book) == NULL){ printf("-> [Loi] Khong tim thay ma sach!\n"); return; }
         inputStr("  Nhap ten sach moi: ", b.name_book, sizeof(b.name_book));
         inputStr("  Nhap tac gia moi: ", b.author, sizeof(b.author));
         inputStr("  Nhap NXB moi: ", b.publisher, sizeof(b.publisher));
         while(1){
         printf("  Nhap nam XB (>0) va so luong (>=0): ");
-        if(scanf("%d %d", &b.year_publish, &b.quantity) != 2){
-            while(getchar() != '\n'); // Xóa chữ bị nhập sai trong bộ đệm
+        int rs = scanf("%d %d", &b.year_publish, &b.quantity); // rs: số giá trị scanf đọc được
+        if(rs == EOF) return; // hết dữ liệu vào (EOF) -> hủy thao tác, tránh lặp vô hạn
+        clearLine(); // xóa toàn bộ phần thừa còn lại trên dòng (kể cả phím Enter)
+        if(rs != 2){
             printf("  -> [Loi] Vui long nhap so nguyen!\n");
             continue; // Quay lại đầu vòng lặp để nhập lại
         }
-        getchar(); // Xóa phím Enter thừa
         if(b.year_publish > 0 && b.quantity >= 0){
             break; // Nhập đúng hợp lệ -> Thoát khỏi vòng lặp while(1)
         }
@@ -530,22 +550,30 @@ void menuBook(Book **Book_head, Borrow *borrow_head){
         else printf("-> [Loi] Khong tim thay ma sach!\n");
     }
     else if(sub == 4) printBooks(*Book_head);
+    else printf("-> [Loi] Lua chon menu con khong hop le (chi tu 1 den 4)!\n");
 }
 
 // 3.5. Menu con quản lý độc giả (Thêm / Xóa / Sửa / In)
 void menuReader(Reader **reader_head){
     int sub; // sub(sub-menu): biến lưu lựa chọn trong menu con độc giả
     printf("  [1] Them DG  [2] Xoa DG  [3] Sua DG  [4] In DS doc gia: ");
-    if(scanf("%d", &sub) != 1){ while(getchar() != '\n'); return; } // nếu nhập sai kiểu số thì xóa bộ đệm và thoát
-    getchar(); // xóa phím Enter thừa trong bộ đệm
+    if(scanf("%d", &sub) != 1){ // nếu nhập sai kiểu số hoặc gặp EOF thì xóa bộ đệm, báo lỗi và thoát
+        clearLine();
+        printf("-> [Loi] Lua chon menu con khong hop le (chi tu 1 den 4)!\n");
+        return;
+    }
+    clearLine(); // xóa phần còn lại của dòng (kể cả phím Enter) trong bộ đệm
 
     if(sub == 1){
         Reader_info r; // r(reader): biến cấu trúc lưu thông tin độc giả mới nhập
         inputStr("  Nhap ma doc gia: ", r.id_reader, sizeof(r.id_reader));
+        if(r.id_reader[0] == '\0'){ printf("-> [Loi] Ma doc gia khong duoc de trong!\n"); return; } // chặn mã rỗng
         inputStr("  Nhap ho ten: ", r.name_reader, sizeof(r.name_reader));
         inputStr("  Nhap lop: ", r.class_name, sizeof(r.class_name));
         inputStr("  Nhap SDT: ", r.phone, sizeof(r.phone));
-        if(addReader(reader_head, r) == 1) printf("-> Them doc gia thanh cong!\n");
+        int res = addReader(reader_head, r); // res: mã kết quả thêm độc giả (1, 0 hoặc -1)
+        if(res == 1) printf("-> Them doc gia thanh cong!\n");
+        else if(res == -1) printf("-> [Loi] Khong du bo nho de cap phat!\n");
         else printf("-> [Loi] Ma doc gia da ton tai!\n");
     }
     else if(sub == 2){
@@ -559,6 +587,8 @@ void menuReader(Reader **reader_head){
     else if(sub == 3){
         Reader_info r;
         inputStr("  Nhap ma doc gia can sua: ", r.id_reader, sizeof(r.id_reader));
+        // kiểm tra mã độc giả có tồn tại ngay sau khi nhập, không tồn tại thì thoát luôn
+        if(findReader(*reader_head, r.id_reader) == NULL){ printf("-> [Loi] Khong tim thay ma doc gia!\n"); return; }
         inputStr("  Nhap ho ten moi: ", r.name_reader, sizeof(r.name_reader));
         inputStr("  Nhap lop moi: ", r.class_name, sizeof(r.class_name));
         inputStr("  Nhap SDT moi: ", r.phone, sizeof(r.phone));
@@ -566,6 +596,7 @@ void menuReader(Reader **reader_head){
         else printf("-> [Loi] Khong tim thay ma doc gia!\n");
     }
     else if(sub == 4) printReaders(*reader_head);
+    else printf("-> [Loi] Lua chon menu con khong hop le (chi tu 1 den 4)!\n");
 }
 
 // 4. HÀM MAIN ĐIỀU KHIỂN CHƯƠNG TRÌNH 
@@ -590,12 +621,18 @@ int main(){
         printf("===================================================================\n");
         printf("Nhap lua chon: ");
 
-        if(scanf("%d", &choice) != 1){ // nếu người dùng gõ chữ cái khiến scanf không đọc được số nguyên (trả về != 1)
-            while(getchar() != '\n'); // đọc và vứt bỏ toàn bộ các ký tự chữ bị kẹt trong bộ đệm bàn phím
+        int rs = scanf("%d", &choice); // rs: số giá trị scanf đọc được (1 = đọc được số, 0 = nhập chữ, EOF = hết dữ liệu vào)
+        if(rs == EOF){ // gặp EOF (ví dụ bấm Ctrl+Z) -> giải phóng bộ nhớ và thoát an toàn
+            freeAll(&book_head, &reader_head, &borrow_head);
+            printf("\n-> Het du lieu vao (EOF). Da giai phong bo nho va thoat chuong trinh!\n");
+            break;
+        }
+        if(rs != 1){ // nếu người dùng gõ chữ cái khiến scanf không đọc được số nguyên
+            clearLine(); // đọc và vứt bỏ toàn bộ các ký tự chữ bị kẹt trong bộ đệm bàn phím
             printf("-> Vui long nhap so!\n");
             continue; // quay lại đầu vòng lặp while(1) để in lại menu
         }
-        getchar(); // xóa ký tự Enter ('\n') còn sót lại sau khi nhập số choice
+        clearLine(); // xóa phần còn lại của dòng (kể cả Enter) sau khi nhập số choice
 
         if(choice == 0){
             freeAll(&book_head, &reader_head, &borrow_head); // giải phóng toàn bộ bộ nhớ động trước khi kết thúc
@@ -614,6 +651,7 @@ int main(){
             else if(res == -1) printf("-> [Loi] Khong tim thay ma doc gia!\n");
             else if(res == -2) printf("-> [Loi] Khong tim thay ma sach!\n");
             else if(res == -3) printf("-> [Loi] Sach trong kho da het!\n");
+            else printf("-> [Loi] Khong du bo nho de cap phat!\n"); // res == 0: lỗi cấp phát bộ nhớ
         }
         else if(choice == 4){ // yêu cầu 4: trả sách
             // id_r: mã độc giả (id_reader) | id_b: mã sách (id_book) | r_date: ngày trả (return_date)
@@ -648,12 +686,20 @@ int main(){
             printTopBooks(book_head); // gọi hàm tìm và in cuốn sách có lượt mượn cao nhất
         }
         else if(choice == 10){ // yêu cầu 10: sắp xếp sách theo tên, năm xuất bản, số lượng
-            int mode; // mode: tiêu chí sắp xếp do người dùng chọn (1, 2 hoặc 3)
-            printf("  Chon tieu chi sap xep (1: Ten sach, 2: Nam XB, 3: So luong): ");
-            scanf("%d", &mode); getchar();
-            selectionSortBook(book_head, mode);
-            printf("-> Da sap xep danh sach thanh cong!\n");
-            printBooks(book_head); // in bảng sách ra màn hình sau khi sắp xếp xong
+            int mode = 0; // mode: tiêu chí sắp xếp do người dùng chọn (1, 2 hoặc 3); 0 = chưa hợp lệ
+            while(1){
+                printf("  Chon tieu chi sap xep (1: Ten sach, 2: Nam XB, 3: So luong): ");
+                int rs_mode = scanf("%d", &mode); // rs_mode: số giá trị scanf đọc được
+                if(rs_mode == EOF){ mode = 0; break; } // hết dữ liệu vào -> hủy sắp xếp
+                clearLine(); // xóa phần thừa trên dòng sau mỗi lần nhập
+                if(rs_mode == 1 && mode >= 1 && mode <= 3) break; // nhập đúng -> thoát vòng lặp
+                printf("  -> [Loi] Chi duoc nhap so nguyen tu 1 den 3! Vui long nhap lai.\n");
+            }
+            if(mode >= 1 && mode <= 3){ // chỉ sắp xếp khi đã có tiêu chí hợp lệ
+                selectionSortBook(book_head, mode);
+                printf("-> Da sap xep danh sach thanh cong!\n");
+                printBooks(book_head); // in bảng sách ra màn hình sau khi sắp xếp xong
+            }
         }
         else if(choice == 11){ // yêu cầu 11: tìm kiếm sách bằng giải thuật sắp xếp chọn
             char name[100]; // name: mảng lưu tên cuốn sách cần tìm
